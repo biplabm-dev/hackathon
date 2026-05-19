@@ -29,11 +29,14 @@ FEATURE_COLS = [
     "visit_count", "unique_reps", "grower_meetings", "retailer_meetings",
     "avg_ndvi", "ndvi_change",
     "pest_alert_count", "unique_pest_types", "max_pest_severity", "avg_pest_severity",
+    "days_since_last_purchase", "days_since_last_visit",
+    "sku_diversity_trend", "campaign_product_visits",
 ]
 
 
 def _build_features(ds) -> pd.DataFrame:
     retailers = ds.retailers[["retailer_id", "territory_id", "state", "district", "tehsil"]].copy()
+    cutoff = ds.pos["transaction_date"].max()
 
     # ── Inventory features (latest week) ──────────────────────────────
     inv_week = ds.inventory["week_end_date"].max()
@@ -50,16 +53,11 @@ def _build_features(ds) -> pd.DataFrame:
     )
 
     # ── Sales features (4-week window) ────────────────────────────────
-    cutoff = ds.pos["transaction_date"].max()
     pos_4w = ds.pos[ds.pos["transaction_date"] >= cutoff - pd.Timedelta(weeks=4)]
     pos_weekly = (
         pos_4w.assign(week=pos_4w["transaction_date"].dt.to_period("W"))
         .groupby(["retailer_id", "week"])
-        .agg(
-            wqty=("sku_qty", "sum"),
-            wval=("sku_price", "sum"),
-            uprods=("sku_name", "nunique"),
-        )
+        .agg(wqty=("sku_qty", "sum"), wval=("sku_price", "sum"), uprods=("sku_name", "nunique"))
         .reset_index()
     )
     sales_stats = (
@@ -92,7 +90,7 @@ def _build_features(ds) -> pd.DataFrame:
         growth[["retailer_id", "sales_growth_4w"]], on="retailer_id", how="left"
     ).fillna(0)
 
-    # ── Visit activity (4 weeks, aggregated by territory) ─────────────
+    # ── Visit activity (4 weeks, by territory) ────────────────────────
     v_cutoff = ds.visit_log["visit_date"].max()
     visits_4w = ds.visit_log[ds.visit_log["visit_date"] >= v_cutoff - pd.Timedelta(weeks=4)]
     territory_visit = (
@@ -106,7 +104,7 @@ def _build_features(ds) -> pd.DataFrame:
         .reset_index()
     )
 
-    # ── NDVI (latest week, by district) ───────────────────────────────
+    # ── NDVI (latest week, by district) ──────────────────────────────
     ndvi_week = ds.ndvi["week_end_date"].max()
     ndvi_agg = (
         ds.ndvi[ds.ndvi["week_end_date"] == ndvi_week]
@@ -129,12 +127,68 @@ def _build_features(ds) -> pd.DataFrame:
         .reset_index()
     )
 
+    # ── NEW: days since last purchase (per retailer) ──────────────────
+    last_purchase = (
+        ds.pos.groupby("retailer_id")["transaction_date"]
+        .max()
+        .reset_index()
+        .rename(columns={"transaction_date": "last_purchase_date"})
+    )
+    last_purchase["days_since_last_purchase"] = (
+        cutoff - last_purchase["last_purchase_date"]
+    ).dt.days
+
+    # ── NEW: days since last visit (per territory) ────────────────────
+    last_visit = (
+        ds.visit_log.groupby("territory_id")["visit_date"]
+        .max()
+        .reset_index()
+        .rename(columns={"visit_date": "last_visit_date"})
+    )
+    last_visit["days_since_last_visit"] = (v_cutoff - last_visit["last_visit_date"]).dt.days
+
+    # ── NEW: SKU diversity trend (latest week unique SKUs / prior-3w avg) ──
+    pos_with_week = ds.pos.assign(week=ds.pos["transaction_date"].dt.to_period("W"))
+    sku_div = (
+        pos_with_week.groupby(["retailer_id", "week"])["sku_name"]
+        .nunique()
+        .reset_index()
+        .rename(columns={"sku_name": "n_skus"})
+    )
+    latest_wk_div = sku_div["week"].max()
+    div_latest = sku_div[sku_div["week"] == latest_wk_div][["retailer_id", "n_skus"]]
+    div_prior = (
+        sku_div[sku_div["week"] < latest_wk_div]
+        .groupby("retailer_id")["n_skus"].mean()
+        .reset_index()
+        .rename(columns={"n_skus": "prior_n_skus"})
+    )
+    sku_trend = div_latest.merge(div_prior, on="retailer_id", how="left").fillna(0)
+    sku_trend["sku_diversity_trend"] = np.where(
+        sku_trend["prior_n_skus"] > 0,
+        sku_trend["n_skus"] / (sku_trend["prior_n_skus"] + 1e-6),
+        1.0,
+    )
+
+    # ── NEW: campaign product visits (territory, last 4 weeks) ───────
+    cpv = (
+        visits_4w[visits_4w["product_recommended"].notna()]
+        .groupby("territory_id")
+        .size()
+        .reset_index(name="campaign_product_visits")
+    )
+
+    # ── Assemble ──────────────────────────────────────────────────────
     df = retailers.copy()
     df = df.merge(inv_agg, on="retailer_id", how="left")
     df = df.merge(sales_stats, on="retailer_id", how="left")
     df = df.merge(territory_visit, on="territory_id", how="left")
     df = df.merge(ndvi_agg, on="district", how="left")
     df = df.merge(pest_agg, on="district", how="left")
+    df = df.merge(last_purchase[["retailer_id", "days_since_last_purchase"]], on="retailer_id", how="left")
+    df = df.merge(last_visit[["territory_id", "days_since_last_visit"]], on="territory_id", how="left")
+    df = df.merge(sku_trend[["retailer_id", "sku_diversity_trend"]], on="retailer_id", how="left")
+    df = df.merge(cpv, on="territory_id", how="left")
     return df.fillna(0)
 
 
