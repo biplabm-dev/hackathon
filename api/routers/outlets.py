@@ -130,7 +130,8 @@ def get_outlets(
 
             lv_row = last_visit_days[last_visit_days["territory_id"] == row["territory_id"]]
             if not lv_row.empty:
-                days_ago = (cutoff - lv_row["last_visit"].values[0]).astype("timedelta64[D]").astype(int)
+                delta = cutoff - lv_row["last_visit"].values[0]
+                days_ago = int(pd.Timedelta(delta).days)
             else:
                 days_ago = 99
 

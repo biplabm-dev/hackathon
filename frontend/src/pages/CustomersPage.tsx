@@ -1,13 +1,11 @@
-import { useState } from 'react'
-import { retailers, growers } from '../mockData'
+import { useEffect, useState } from 'react'
+import { fetchOutlets } from '../api'
+import type { Outlet } from '../types'
+import { useRep } from '../context/RepContext'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { Card, CardContent } from '../components/Card'
 import { Search, MapPin, Wheat, Store, Phone, CheckCircle, SlidersHorizontal } from 'lucide-react'
-
-type RetailerItem = typeof retailers[0]
-type GrowerItem = typeof growers[0]
-type Customer = RetailerItem | GrowerItem
 
 interface CustomersPageProps {
   showToast: (msg: string) => void
@@ -15,18 +13,23 @@ interface CustomersPageProps {
 }
 
 export function CustomersPage({ showToast, viewMode }: CustomersPageProps) {
+  const { repId } = useRep()
   const [tab, setTab] = useState<'all' | 'retailer' | 'grower'>('all')
   const [search, setSearch] = useState('')
-  const [selected, setSelected] = useState<Customer | null>(null)
+  const [selected, setSelected] = useState<Outlet | null>(null)
+  const [all, setAll] = useState<Outlet[]>([])
 
-  const all: Customer[] = [...retailers, ...growers]
+  useEffect(() => {
+    fetchOutlets(repId ? { rep_id: repId } : undefined).then(setAll)
+  }, [repId])
+
   const filtered = all
-    .filter(c => tab === 'all' || c.type === tab)
+    .filter(c => tab === 'all' || c.type === (tab === 'grower' ? 'farmer' : tab))
     .filter(c => search === '' || c.name.toLowerCase().includes(search.toLowerCase()) || c.tehsil.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => b.priority_score - a.priority_score)
 
-  const retailerCount = retailers.length
-  const growerCount = growers.length
+  const retailerCount = all.filter(c => c.type === 'retailer').length
+  const growerCount = all.filter(c => c.type === 'farmer').length
 
   return (
     <div style={{ height: '100%', display: 'flex', overflow: 'hidden' }}>
@@ -101,16 +104,16 @@ export function CustomersPage({ showToast, viewMode }: CustomersPageProps) {
                         <div style={{ fontWeight: 600, fontSize: 14, color: '#0f172a', marginBottom: 2 }}>{c.name}</div>
                         <div style={{ fontSize: 12, color: '#64748b', display: 'flex', alignItems: 'center', gap: 4 }}>
                           <MapPin size={11} /> {c.tehsil} ·{' '}
-                          {isRetailer ? 'Retailer' : `Grower · ${'crop' in c && c.crop ? c.crop : 'No crop'}`}
+                          {isRetailer ? 'Retailer' : 'Grower'}
                         </div>
-                        {'crop_stage' in c && c.crop_stage && (
+                        {c.crop_stage && (
                           <div style={{ fontSize: 11, color: '#d97706', marginTop: 3 }}>
                             🌾 {c.crop_stage}
                           </div>
                         )}
-                        {'inventory' in c && c.inventory.some(i => i.status === 'critical') && (
+                        {c.pest_risk === 'HIGH' && (
                           <div style={{ fontSize: 11, color: '#dc2626', marginTop: 3 }}>
-                            ⚠ Critically low stock
+                            ⚠ High pest risk
                           </div>
                         )}
                       </div>
@@ -128,19 +131,10 @@ export function CustomersPage({ showToast, viewMode }: CustomersPageProps) {
                       <div style={{ fontSize: 13, color: '#374151', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 6, padding: '10px 12px', marginBottom: 12 }}>
                         {c.ai_recommendation}
                       </div>
-                      {'inventory' in c && (
-                        <div style={{ marginBottom: 12 }}>
-                          <div style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', marginBottom: 6 }}>Inventory</div>
-                          {c.inventory.map(inv => (
-                            <div key={inv.sku} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                              <span style={{ color: '#374151' }}>{inv.sku}</span>
-                              <span style={{ fontWeight: 600, color: inv.status === 'critical' ? '#dc2626' : inv.status === 'low' ? '#d97706' : '#16a34a' }}>
-                                {inv.qty} units
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                      <div style={{ marginBottom: 12 }}>
+                        <div style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', marginBottom: 6 }}>Inventory</div>
+                        <div>Inventory level: {c.inventory_pct}%</div>
+                      </div>
                       <div style={{ display: 'flex', gap: 8 }}>
                         <Button variant="default" size="sm" style={{ flex: 1 }} onClick={(e) => { e.stopPropagation(); showToast('✓ Visit logged') }}>
                           <CheckCircle size={13} style={{ marginRight: 4 }} /> Log visit

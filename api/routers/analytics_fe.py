@@ -134,9 +134,13 @@ def get_analytics(
             district = d_row["district"].values[0]
 
     ndvi_trend = []
-    if district:
-        ndvi_d = ds.ndvi[ds.ndvi["district"] == district].sort_values("week_end_date")
-        last8_ndvi = ndvi_d.groupby("week_end_date")["ndvi_value"].mean().reset_index().tail(8)
+    ndvi_src = ds.ndvi[ds.ndvi["district"] == district] if district else ds.ndvi
+    if not ndvi_src.empty:
+        last8_ndvi = (
+            ndvi_src.sort_values("week_end_date")
+            .groupby("week_end_date")["ndvi_value"].mean()
+            .reset_index().tail(8)
+        )
         ndvi_trend = [
             {"week": str(r["week_end_date"])[:10], "ndvi": round(float(r["ndvi_value"]), 3)}
             for _, r in last8_ndvi.iterrows()
@@ -144,9 +148,13 @@ def get_analytics(
 
     # ── Pest pressure trend (last 8 weeks) ────────────────────────────
     pest_trend = []
-    if district:
-        pest_d = ds.pest[ds.pest["district"] == district].sort_values("week_end_date")
-        last8_pest = pest_d.groupby("week_end_date")["pest_pressure"].max().reset_index().tail(8)
+    pest_src = ds.pest[ds.pest["district"] == district] if district else ds.pest
+    if not pest_src.empty:
+        last8_pest = (
+            pest_src.sort_values("week_end_date")
+            .groupby("week_end_date")["pest_pressure"].mean()
+            .reset_index().tail(8)
+        )
         pest_trend = [
             {"week": str(r["week_end_date"])[:10], "pressure": round(float(r["pest_pressure"]), 1)}
             for _, r in last8_pest.iterrows()

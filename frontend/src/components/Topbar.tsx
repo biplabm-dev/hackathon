@@ -1,14 +1,14 @@
 import { useLocation } from 'react-router-dom'
-import { Search, Bell, RefreshCw, Calendar, Monitor, Smartphone, Menu } from 'lucide-react'
+import { Search, Bell, RefreshCw, Calendar, Monitor, Smartphone, Menu, ChevronDown } from 'lucide-react'
 import { Button } from './Button'
-import { retailers, growers } from '../mockData'
+import { useRep } from '../context/RepContext'
 
 const PAGE_TITLES: Record<string, { title: string; sub: string }> = {
-  '/map':       { title: 'My Territory',    sub: "Ludhiana East · Today's visit list" },
+  '/map':       { title: 'My Territory',    sub: "Today's visit list" },
   '/alerts':    { title: 'AI Briefing',     sub: 'What your AI assistant flagged today' },
-  '/analytics': { title: 'My Performance', sub: 'Ludhiana East · Current month' },
+  '/analytics': { title: 'My Performance', sub: 'Current month' },
   '/forecast':  { title: 'Market Signals', sub: 'Demand forecast for your territory' },
-  '/customers': { title: 'My Customers',   sub: `${retailers.length} retailers · ${growers.length} growers` },
+  '/customers': { title: 'My Customers',   sub: 'Retailers & growers in your territory' },
 }
 
 interface TopbarProps {
@@ -21,8 +21,13 @@ interface TopbarProps {
 
 export function Topbar({ alertCount, onSync, viewMode, onToggleView, onMenuOpen }: TopbarProps) {
   const { pathname } = useLocation()
+  const { rep, repId, openSelector } = useRep()
   const page = PAGE_TITLES[pathname] ?? { title: 'FieldForce AI', sub: '' }
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
+
+  const subTitle = rep
+    ? `${rep.district} · ${rep.territory}`
+    : page.sub
 
   return (
     <header style={{
@@ -31,7 +36,7 @@ export function Topbar({ alertCount, onSync, viewMode, onToggleView, onMenuOpen 
       display: 'flex', alignItems: 'center',
       padding: '0 16px', gap: 10, flexShrink: 0,
     }}>
-      {/* Hamburger — shown in mobile mode */}
+      {/* Hamburger */}
       {viewMode === 'mobile' && (
         <button
           onClick={onMenuOpen}
@@ -48,10 +53,10 @@ export function Topbar({ alertCount, onSync, viewMode, onToggleView, onMenuOpen 
       {/* Title */}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 15, fontWeight: 700, color: '#0f172a', letterSpacing: '-0.01em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{page.title}</div>
-        {page.sub && <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 400 }}>{page.sub}</div>}
+        {subTitle && <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 400, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{subTitle}</div>}
       </div>
 
-      {/* Search — hide on mobile mode */}
+      {/* Search — hide on mobile */}
       {viewMode === 'desktop' && (
         <div style={{ position: 'relative' }}>
           <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
@@ -87,7 +92,7 @@ export function Topbar({ alertCount, onSync, viewMode, onToggleView, onMenuOpen 
         )}
       </button>
 
-      {/* Date — hide on mobile mode */}
+      {/* Date — hide on mobile */}
       {viewMode === 'desktop' && (
         <div style={{
           display: 'flex', alignItems: 'center', gap: 6,
@@ -120,8 +125,46 @@ export function Topbar({ alertCount, onSync, viewMode, onToggleView, onMenuOpen 
       {/* Sync */}
       <Button variant="default" size="sm" onClick={onSync} style={{ gap: 6, flexShrink: 0 }}>
         <RefreshCw size={13} />
-        {viewMode === 'desktop' ? 'Sync data' : ''}
+        {viewMode === 'desktop' ? 'Sync' : ''}
       </Button>
+
+      {/* Rep switcher — always visible */}
+      <button
+        onClick={openSelector}
+        title="Switch rep"
+        style={{
+          display: 'flex', alignItems: 'center', gap: 7,
+          background: repId ? '#f0fdf4' : '#fff7ed',
+          border: `1px solid ${repId ? '#bbf7d0' : '#fed7aa'}`,
+          borderRadius: 8, padding: '5px 10px', cursor: 'pointer',
+          flexShrink: 0, transition: 'all 0.15s',
+        }}
+        onMouseEnter={e => (e.currentTarget.style.filter = 'brightness(0.97)')}
+        onMouseLeave={e => (e.currentTarget.style.filter = 'none')}
+      >
+        {/* Avatar circle */}
+        <div style={{
+          width: 24, height: 24, borderRadius: 6,
+          background: repId ? '#dcfce7' : '#ffedd5',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          fontSize: 10, fontWeight: 700,
+          color: repId ? '#16a34a' : '#c2410c',
+          flexShrink: 0,
+        }}>
+          {rep?.initials ?? '??'}
+        </div>
+        {viewMode === 'desktop' && (
+          <div style={{ textAlign: 'left' }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: repId ? '#166534' : '#9a3412', lineHeight: 1.2 }}>
+              {rep?.name ?? 'Select Rep'}
+            </div>
+            {repId && (
+              <div style={{ fontSize: 10, color: '#86efac', lineHeight: 1 }}>{repId}</div>
+            )}
+          </div>
+        )}
+        <ChevronDown size={12} color={repId ? '#16a34a' : '#c2410c'} />
+      </button>
     </header>
   )
 }

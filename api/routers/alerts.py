@@ -20,7 +20,7 @@ def _parse_tehsils(raw) -> List[str]:
 
 @router.get("/alerts", response_model=List[AlertItem])
 def get_alerts(
-    territory_id: str = Query(..., description="Territory ID e.g. TER_0001"),
+    territory_id: Optional[str] = Query(None, description="Territory ID e.g. TER_0001"),
     rep_id: Optional[str] = Query(None, description="Rep ID — scopes alerts to rep's tehsils"),
     severity: Optional[str] = Query(None, description="Filter: low|medium|high|critical"),
     date: Optional[str] = Query(None),
@@ -32,12 +32,21 @@ def get_alerts(
         rep_row = ds.reps[ds.reps["rep_id"] == rep_id]
         if not rep_row.empty:
             tehsil_list = _parse_tehsils(rep_row["tehsil_list"].values[0])
+            if not territory_id:
+                territory_id = rep_row["territory_id"].values[0]
 
-    raw = detect_anomalies(
-        ds, territory_id, as_of_date=date,
-        priority_scores=ds.priority_scores,
-        tehsil_list=tehsil_list,
-    )
+    if not territory_id:
+        # Return alerts across all territories (sample first 5)
+        all_alerts = []
+        for tid in ds.reps["territory_id"].head(5).tolist():
+            all_alerts.extend(detect_anomalies(ds, tid, as_of_date=date, priority_scores=ds.priority_scores))
+        raw = all_alerts
+    else:
+        raw = detect_anomalies(
+            ds, territory_id, as_of_date=date,
+            priority_scores=ds.priority_scores,
+            tehsil_list=tehsil_list,
+        )
 
     SEVERITY_ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
     if severity:

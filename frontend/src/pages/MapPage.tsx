@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import Map, { Marker, NavigationControl, Popup } from 'react-map-gl/mapbox'
 import 'mapbox-gl/dist/mapbox-gl.css'
-import { retailers, growers } from '../mockData'
+import { fetchOutlets } from '../api'
+import type { Outlet } from '../types'
+import { useRep } from '../context/RepContext'
 import { Badge } from '../components/Badge'
 import { ProgressBar } from '../components/ProgressBar'
 import { Button } from '../components/Button'
@@ -11,33 +13,39 @@ const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string
 
 const PRIORITY_COLOR = { HIGH: '#dc2626', MEDIUM: '#d97706', LOW: '#16a34a' }
 
-type RetailerItem = typeof retailers[0]
-type GrowerItem = typeof growers[0]
-type CustomerItem = RetailerItem | GrowerItem
-
 interface MapPageProps { showToast: (msg: string) => void; viewMode: 'desktop' | 'mobile' }
 
 export function MapPage({ showToast, viewMode }: MapPageProps) {
+  const { repId } = useRep()
   const [typeFilter, setTypeFilter] = useState<'all' | 'retailer' | 'grower'>('all')
-  const [selected, setSelected] = useState<CustomerItem | null>(null)
+  const [selected, setSelected] = useState<Outlet | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [routeOpen, setRouteOpen] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [popup, setPopup] = useState<CustomerItem | null>(null)
+  const [popup, setPopup] = useState<Outlet | null>(null)
+  const [allItems, setAllItems] = useState<Outlet[]>([])
 
   useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 800)
-    return () => clearTimeout(t)
-  }, [])
+    setLoading(true)
+    fetchOutlets(repId ? { rep_id: repId } : undefined).then(data => {
+      setAllItems(data)
+      setLoading(false)
+    }).catch(() => setLoading(false))
+  }, [repId])
 
-  const allItems: CustomerItem[] = [...retailers, ...growers]
-  const outlets: CustomerItem[] = typeFilter === 'all' ? allItems
-    : typeFilter === 'retailer' ? retailers
-    : growers
+  const outlets: Outlet[] = typeFilter === 'all' ? allItems
+    : allItems.filter(o => o.type === (typeFilter === 'grower' ? 'farmer' : typeFilter))
 
-  const openDrawer = (o: CustomerItem) => { setSelected(o); setDrawerOpen(true); setPopup(null) }
+  const openDrawer = (o: Outlet) => { setSelected(o); setDrawerOpen(true); setPopup(null) }
 
   const noToken = !MAPBOX_TOKEN || MAPBOX_TOKEN === 'your_token_here'
+
+  const initialViewState = (() => {
+    if (allItems.length === 0) return { longitude: 78.9629, latitude: 20.5937, zoom: 5 }
+    const avgLng = allItems.reduce((s, o) => s + o.lng, 0) / allItems.length
+    const avgLat = allItems.reduce((s, o) => s + o.lat, 0) / allItems.length
+    return { longitude: avgLng, latitude: avgLat, zoom: 10 }
+  })()
 
   return (
     <div style={{ display: 'flex', flexDirection: viewMode === 'mobile' ? 'column' : 'row', height: '100%', overflow: 'hidden' }}>
@@ -52,7 +60,7 @@ export function MapPage({ showToast, viewMode }: MapPageProps) {
         overflow: 'hidden', order: viewMode === 'mobile' ? 2 : 1, flexShrink: 0,
       }}>
         <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)', fontWeight: 600 }}>
-          Today's Visits — Ludhiana East
+          Today's Visits — My Territory
         </div>
 
         <div style={{ margin: 12, background: '#fee2e2', border: '1px solid #fecaca', borderRadius: 6, padding: '10px 12px', fontSize: 12 }}>
@@ -105,13 +113,13 @@ export function MapPage({ showToast, viewMode }: MapPageProps) {
                 <div style={{ fontSize: 11, color: '#6b7280', marginBottom: 4 }}>
                   {isRetailer ? 'Retailer' : 'Grower'} · Last visit: {o.last_visit_days_ago} days ago
                 </div>
-                {'crop_stage' in o && o.crop_stage && (
+                {o.crop_stage && (
                   <div style={{ fontSize: 11, color: '#d97706', marginTop: 2 }}>
-                    🌾 {'crop' in o && o.crop ? o.crop.charAt(0).toUpperCase() + o.crop.slice(1) : ''} · {o.crop_stage}
+                    🌾 {o.crop_stage}
                   </div>
                 )}
-                {'inventory' in o && o.inventory.some(i => i.status === 'critical') && (
-                  <div style={{ fontSize: 11, color: '#dc2626', marginTop: 2 }}>⚠ Critically low stock</div>
+                {o.pest_risk === 'HIGH' && (
+                  <div style={{ fontSize: 11, color: '#dc2626', marginTop: 2 }}>⚠ High pest risk</div>
                 )}
                 <div style={{ fontSize: 12, marginTop: 4 }}>Priority score: {o.priority_score}/100</div>
               </div>
@@ -137,7 +145,7 @@ export function MapPage({ showToast, viewMode }: MapPageProps) {
         ) : (
           <Map
             mapboxAccessToken={MAPBOX_TOKEN}
-            initialViewState={{ longitude: 75.85, latitude: 30.92, zoom: 10 }}
+            initialViewState={initialViewState}
             style={{ width: '100%', height: '100%' }}
             mapStyle="mapbox://styles/mapbox/streets-v12"
             onClick={() => setPopup(null)}
@@ -215,7 +223,7 @@ export function MapPage({ showToast, viewMode }: MapPageProps) {
                 <div style={{ fontSize: 12, color: '#6b7280' }}>
                   {selected.type === 'retailer'
                     ? `Retailer · ${selected.tehsil}`
-                    : `Grower · ${'crop' in selected && selected.crop ? selected.crop : 'No crop'} · ${'crop_stage' in selected ? selected.crop_stage : ''}`
+                    : `Grower · ${selected.tehsil}${selected.crop_stage ? ` · ${selected.crop_stage}` : ''}`
                   }
                 </div>
               </div>
@@ -235,36 +243,10 @@ export function MapPage({ showToast, viewMode }: MapPageProps) {
 
             <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
               <div style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 12 }}>Context</div>
-              {selected.type === 'retailer' && 'inventory' in selected ? (
-                <div>
-                  {selected.inventory.map(inv => (
-                    <div key={inv.sku} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6, fontSize: 13 }}>
-                      <span style={{ color: '#6b7280' }}>{inv.sku}</span>
-                      <span style={{ color: inv.status === 'critical' ? '#dc2626' : inv.status === 'low' ? '#d97706' : '#374151', fontWeight: 500 }}>
-                        {inv.qty} units {inv.status === 'critical' ? '🔴' : inv.status === 'low' ? '🟡' : ''}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div>
-                  {(selected.type === 'grower' && 'crop' in selected) ? (
-                    [
-                      ['Crop', `${selected.crop ?? 'Unknown'}`],
-                      ['Stage', 'crop_stage' in selected ? (selected.crop_stage ?? '—') : '—'],
-                      ['Farm size', `${'farm_size_acres' in selected ? selected.farm_size_acres : '—'} acres`],
-                      ['Last visit', `${selected.last_visit_days_ago} days ago`],
-                      ['Campaign', 'campaign_attended' in selected ? (selected.campaign_attended ? '✓ Attended' : 'Not attended') : '—'],
-                      ['Product scanned', 'product_name' in selected ? (selected.product_name ?? 'None') : 'None'],
-                    ].map(([label, val]) => (
-                      <div key={String(label)} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 13 }}>
-                        <span style={{ color: '#6b7280' }}>{label}</span>
-                        <span>{val}</span>
-                      </div>
-                    ))
-                  ) : null}
-                </div>
-              )}
+              <div style={{ fontSize: 13, color: '#374151' }}>
+                Pest risk: <strong>{selected.pest_risk}</strong> · Inventory: {selected.inventory_pct}%
+              </div>
+              {selected.crop_stage && <div style={{ fontSize: 13, marginTop: 6 }}>Crop stage: {selected.crop_stage}</div>}
             </div>
 
             <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
@@ -281,7 +263,7 @@ export function MapPage({ showToast, viewMode }: MapPageProps) {
             </div>
 
             <div style={{ padding: 16, display: 'flex', gap: 8 }}>
-              {selected.type === 'grower' && (
+              {selected.type !== 'retailer' && (
                 <Button variant="outline" style={{ flex: 1 }} onClick={() => showToast('✓ WhatsApp message sent')}>
                   <MessageCircle size={14} style={{ marginRight: 4 }} /> WhatsApp
                 </Button>
@@ -301,7 +283,7 @@ export function MapPage({ showToast, viewMode }: MapPageProps) {
             <div style={{ padding: 20, borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <div style={{ fontWeight: 600, fontSize: 15 }}>My route for today</div>
-                <div style={{ fontSize: 12, color: '#6b7280' }}>Ludhiana East · 6 stops · ~62 km</div>
+                <div style={{ fontSize: 12, color: '#6b7280' }}>My Territory · 6 stops · ~62 km</div>
               </div>
               <Button variant="ghost" size="icon" onClick={() => setRouteOpen(false)}>
                 <X size={16} />

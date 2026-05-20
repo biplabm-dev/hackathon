@@ -1,5 +1,7 @@
-import { useState } from 'react'
-import { forecastData, districtForecast, campaignStats } from '../mockData'
+import { useEffect, useState } from 'react'
+import { fetchForecast } from '../api'
+import type { ForecastData } from '../types'
+import { useRep } from '../context/RepContext'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { Card, CardHeader, CardTitle, CardContent } from '../components/Card'
@@ -12,7 +14,13 @@ import {
 interface ForecastPageProps { viewMode: 'desktop' | 'mobile' }
 
 export function ForecastPage({ viewMode }: ForecastPageProps) {
+  const { repId } = useRep()
   const [horizon, setHorizon] = useState(0)
+  const [data, setData] = useState<ForecastData | null>(null)
+
+  useEffect(() => {
+    fetchForecast(repId ? { rep_id: repId } : undefined).then(setData)
+  }, [repId])
 
   const urgencyLevel = (u: string) => u === 'HIGH' ? 'HIGH' : u === 'MEDIUM' ? 'MEDIUM' : 'OK'
 
@@ -48,7 +56,7 @@ export function ForecastPage({ viewMode }: ForecastPageProps) {
         </CardHeader>
         <CardContent>
           <ResponsiveContainer width="100%" height={220}>
-            <ComposedChart data={forecastData}>
+            <ComposedChart data={data?.chart_data ?? []}>
               <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
               <XAxis dataKey="date" tick={{ fontSize: 11 }} />
               <YAxis tick={{ fontSize: 11 }} />
@@ -77,9 +85,9 @@ export function ForecastPage({ viewMode }: ForecastPageProps) {
                 </tr>
               </thead>
               <tbody>
-                {districtForecast.map((d, i) => (
-                  <tr key={d.tehsil} style={{ background: i % 2 === 1 ? '#f9fafb' : 'white' }}>
-                    <td style={{ padding: '10px 14px', fontWeight: 500 }}>{d.tehsil}</td>
+                {(data?.district_breakdown ?? []).map((d, i) => (
+                  <tr key={d.district} style={{ background: i % 2 === 1 ? '#f9fafb' : 'white' }}>
+                    <td style={{ padding: '10px 14px', fontWeight: 500 }}>{d.district}</td>
                     <td style={{ padding: '10px 14px' }}>{d.stock} units</td>
                     <td style={{ padding: '10px 14px' }}>{d.demand} units</td>
                     <td style={{ padding: '10px 14px', color: d.gap < 0 ? '#dc2626' : '#16a34a', fontWeight: 600 }}>
@@ -112,25 +120,6 @@ export function ForecastPage({ viewMode }: ForecastPageProps) {
                   ))}
                 </div>
               ))}
-            </CardContent>
-          </Card>
-
-          <Card style={{ marginTop: 0 }}>
-            <CardHeader><CardTitle style={{ fontSize: 13 }}>📱 WhatsApp Campaign — Tilt 250 EC</CardTitle></CardHeader>
-            <CardContent>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                {[
-                  ['Sent', campaignStats.sent],
-                  ['Delivered', campaignStats.delivered],
-                  ['Opened', campaignStats.opened],
-                  ['Clicked', campaignStats.clicked],
-                ].map(([label, val]) => (
-                  <div key={String(label)}>
-                    <div style={{ fontSize: 11, color: '#6b7280' }}>{label}</div>
-                    <div style={{ fontSize: 20, fontWeight: 700, color: '#0f172a' }}>{val}</div>
-                  </div>
-                ))}
-              </div>
             </CardContent>
           </Card>
         </div>

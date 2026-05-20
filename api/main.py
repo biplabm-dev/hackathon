@@ -40,14 +40,21 @@ def get_store() -> DataStore:
     return _store
 
 
-from api.routers import daily_plan, nba, alerts, outcomes, analytics, rep_profile
+from api.routers import (
+    daily_plan, nba, alerts, outcomes, analytics, rep_profile,
+    outlets, reps_list, analytics_fe, forecast,
+)
 
-app.include_router(rep_profile.router, prefix="/api")
-app.include_router(daily_plan.router,  prefix="/api")
-app.include_router(nba.router,         prefix="/api")
-app.include_router(alerts.router,      prefix="/api")
-app.include_router(outcomes.router,    prefix="/api")
-app.include_router(analytics.router,   prefix="/api")
+app.include_router(rep_profile.router,  prefix="/api")
+app.include_router(daily_plan.router,   prefix="/api")
+app.include_router(nba.router,          prefix="/api")
+app.include_router(alerts.router,       prefix="/api")
+app.include_router(outcomes.router,     prefix="/api")
+app.include_router(analytics.router,    prefix="/api")
+app.include_router(outlets.router,      prefix="/api")
+app.include_router(reps_list.router,    prefix="/api")
+app.include_router(analytics_fe.router, prefix="/api")
+app.include_router(forecast.router,     prefix="/api")
 
 
 @app.get("/health")
